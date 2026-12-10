@@ -1,6 +1,6 @@
 # 🚀 STARTIFY
 
-**STARTIFY** is an AI-powered startup-building and founder development platform built with **React, TanStack Start, TypeScript, Vite, and Tailwind CSS**.
+**STARTIFY** is an AI-powered startup-building and founder development platform built with **React, TanStack Start, TypeScript, Tailwind CSS, Supabase**.
 
 The platform helps students, aspiring entrepreneurs, and early-stage founders turn an initial idea into a startup through idea generation, validation, pitching, team building, mentorship, and progress tracking.
 
@@ -227,4 +227,4 @@ Built with **React, TanStack Start, TypeScript, Vite, and Tailwind CSS**, STARTI
 ## 🔗 Project Links
 
 - **GitHub Repository:** https://github.com/krunalborad/STARTIFY
-- **Live Demo:** Add your deployed STARTIFY URL here when available.
+- **Live Demo:** startify-pi.vercel.app
