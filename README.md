@@ -227,4 +227,4 @@ Built with **React, TanStack Start, TypeScript, Vite, and Tailwind CSS**, STARTI
 ## 🔗 Project Links
 
 - **GitHub Repository:** https://github.com/krunalborad/STARTIFY
-- **Live Demo:** startify-pi.vercel.app
+- **Live Demo:** https://startify-pi.vercel.app
