@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Rocket, Bell, Share2, LogOut, Plus, Menu, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Rocket, Bell, Share2, LogOut, Menu, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 export type StoredUser = { name: string; email: string };
@@ -29,45 +29,93 @@ const NAV = [
   { label: "StartupTV", to: "/startup-tv" },
 ];
 
+/* ---------------- Notifications ---------------- */
+
 type Notice = { id: string; title: string; body: string; to: string; read: boolean };
 
-const DEFAULT_NOTICES: Notice[] = [
-  { id: "n1", title: "New co-founder match", body: "Priya (Design) is a 92% match for your startup.", to: "/co-founders", read: false },
-  { id: "n2", title: "Mentor slot opened", body: "Arjun Mehta has 2 new slots this week.", to: "/mentors", read: false },
-  { id: "n3", title: "Your pitch got feedback", body: "3 founders rated your latest StartupTV pitch.", to: "/startup-tv", read: false },
-];
+const READ_KEY = "sl_notices_read";
+const SOON_MS = 48 * 60 * 60 * 1000;
+
+const formatWhen = (ts: number) =>
+  new Date(ts).toLocaleString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+/** Real reminders built from what is saved on this device. Nothing here is made up. */
+function buildNotices(): Omit<Notice, "read">[] {
+  const out: Omit<Notice, "read">[] = [];
+  try {
+    const raw = localStorage.getItem("sl_mentor_sessions");
+    const sessions = raw
+      ? (JSON.parse(raw) as { id?: string; mentorName: string; startsAt: number; topic?: string }[])
+      : [];
+    const now = Date.now();
+    for (const s of sessions) {
+      if (s.startsAt > now && s.startsAt - now <= SOON_MS) {
+        out.push({
+          id: `session-${s.id ?? s.startsAt}`,
+          title: "Mentor session coming up",
+          body: `${s.mentorName} · ${formatWhen(s.startsAt)}`,
+          to: "/mentors",
+        });
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
 
 function useNotices() {
-  const [notices, setNotices] = useState<Notice[]>(DEFAULT_NOTICES);
-  useEffect(() => {
+  const [notices, setNotices] = useState<Notice[]>([]);
+
+  const refresh = useCallback(() => {
+    let readIds: string[] = [];
     try {
-      const raw = localStorage.getItem("sl_notices");
-      if (raw) setNotices(JSON.parse(raw) as Notice[]);
+      const raw = localStorage.getItem(READ_KEY);
+      readIds = raw ? (JSON.parse(raw) as string[]) : [];
     } catch {
       /* ignore */
     }
+    setNotices(buildNotices().map((n) => ({ ...n, read: readIds.includes(n.id) })));
   }, []);
-  const persist = (next: Notice[]) => {
-    setNotices(next);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const markRead = (ids: string[]) => {
     try {
-      localStorage.setItem("sl_notices", JSON.stringify(next));
+      const raw = localStorage.getItem(READ_KEY);
+      const current = raw ? (JSON.parse(raw) as string[]) : [];
+      localStorage.setItem(READ_KEY, JSON.stringify(Array.from(new Set([...current, ...ids]))));
     } catch {
       /* ignore */
     }
+    setNotices((list) => list.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)));
   };
-  return { notices, persist };
+
+  return { notices, markRead, refresh };
 }
 
 function NotificationBell() {
-  const { notices, persist } = useNotices();
+  const { notices, markRead, refresh } = useNotices();
   const [open, setOpen] = useState(false);
   const unread = notices.filter((n) => !n.read).length;
 
   return (
     <div className="relative">
       <button
-        aria-label="Notifications"
-        onClick={() => setOpen((o) => !o)}
+        aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
+        aria-expanded={open}
+        onClick={() => {
+          if (!open) refresh();
+          setOpen((o) => !o);
+        }}
         className="relative flex h-9 w-9 items-center justify-center rounded-lg border hover:bg-accent"
       >
         <Bell className="h-4 w-4" />
@@ -79,19 +127,23 @@ function NotificationBell() {
       </button>
       {open && (
         <>
-          <button aria-hidden className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
+          <button aria-hidden tabIndex={-1} className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
           <div className="absolute right-0 z-50 mt-2 w-80 rounded-xl border bg-card p-2 shadow-xl">
             <div className="flex items-center justify-between px-2 py-1.5">
               <span className="text-sm font-semibold">Notifications</span>
-              <button
-                className="text-xs text-primary hover:underline"
-                onClick={() => persist(notices.map((n) => ({ ...n, read: true })))}
-              >
-                Mark all read
-              </button>
+              {unread > 0 && (
+                <button
+                  className="text-xs text-primary hover:underline"
+                  onClick={() => markRead(notices.map((n) => n.id))}
+                >
+                  Mark all read
+                </button>
+              )}
             </div>
             {notices.length === 0 ? (
-              <p className="px-2 py-6 text-center text-sm text-muted-foreground">You're all caught up.</p>
+              <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+                You're all caught up. Reminders, such as an upcoming mentor session, appear here.
+              </p>
             ) : (
               <ul className="space-y-1">
                 {notices.map((n) => (
@@ -99,7 +151,7 @@ function NotificationBell() {
                     <Link
                       to={n.to}
                       onClick={() => {
-                        persist(notices.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+                        markRead([n.id]);
                         setOpen(false);
                       }}
                       className={`block rounded-lg px-3 py-2 hover:bg-accent ${n.read ? "opacity-60" : ""}`}
@@ -117,6 +169,8 @@ function NotificationBell() {
     </div>
   );
 }
+
+/* ---------------- Header & footer ---------------- */
 
 export function SiteHeader() {
   const user = useStoredUser();
@@ -156,12 +210,6 @@ export function SiteHeader() {
         </nav>
         <div className="flex items-center gap-2 sm:gap-3">
           <NotificationBell />
-          <Link
-            to="/create"
-            className="hidden items-center gap-1.5 rounded-lg border border-primary/40 px-3 py-1.5 text-sm font-semibold text-primary hover:bg-accent sm:inline-flex"
-          >
-            <Plus className="h-4 w-4" /> Create Startup
-          </Link>
           {user ? (
             <>
               <Link
@@ -191,7 +239,8 @@ export function SiteHeader() {
             </Link>
           )}
           <button
-            aria-label="Open menu"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen((o) => !o)}
             className="flex h-9 w-9 items-center justify-center rounded-lg border hover:bg-accent lg:hidden"
           >
@@ -213,9 +262,6 @@ export function SiteHeader() {
                 {item.label}
               </Link>
             ))}
-            <Link to="/create" onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2 font-semibold text-primary hover:bg-accent">
-              + Create Startup
-            </Link>
             {user && (
               <button onClick={signOut} className="rounded-lg px-3 py-2 text-left hover:bg-accent">
                 Sign out
@@ -238,7 +284,7 @@ export function SiteFooter() {
           </span>
           <span className="font-display font-bold text-primary">STARTIFY</span>
         </div>
-        <p className="text-xs text-muted-foreground">© 2026 STARTIFY. Built for ambitious young entrepreneurs.</p>
+        <p className="text-xs text-muted-foreground">© 2026 STARTIFY. Built for anyone ready to start something.</p>
         <div className="flex gap-2">
           <Link to="/discover" className="flex h-9 items-center rounded-lg border px-3 text-xs font-semibold hover:bg-accent">
             Explore ideas
